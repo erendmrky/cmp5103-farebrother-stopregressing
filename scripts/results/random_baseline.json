@@ -1,0 +1,132 @@
+{
+  "num_episodes": 100,
+  "seed": 0,
+  "games": {
+    "breakout": {
+      "obs_shape": [
+        10,
+        10,
+        4
+      ],
+      "num_actions": 6,
+      "minimal_action_set": [
+        0,
+        1,
+        3
+      ],
+      "sticky_action_prob": 0.1,
+      "reward_values": [
+        0.0,
+        1.0
+      ],
+      "return_mean": 0.5,
+      "return_std": 0.6855654600401044,
+      "return_min": 0.0,
+      "return_max": 2.0,
+      "length_mean": 11.12,
+      "length_max": 28
+    },
+    "asterix": {
+      "obs_shape": [
+        10,
+        10,
+        4
+      ],
+      "num_actions": 6,
+      "minimal_action_set": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "sticky_action_prob": 0.1,
+      "reward_values": [
+        0.0,
+        1.0
+      ],
+      "return_mean": 0.36,
+      "return_std": 0.7282856582413251,
+      "return_min": 0.0,
+      "return_max": 5.0,
+      "length_mean": 63.47,
+      "length_max": 227
+    },
+    "freeway": {
+      "obs_shape": [
+        10,
+        10,
+        7
+      ],
+      "num_actions": 6,
+      "minimal_action_set": [
+        0,
+        2,
+        4
+      ],
+      "sticky_action_prob": 0.1,
+      "reward_values": [
+        0.0,
+        1.0
+      ],
+      "return_mean": 0.17,
+      "return_std": 0.4013726448077896,
+      "return_min": 0.0,
+      "return_max": 2.0,
+      "length_mean": 2501.0,
+      "length_max": 2501
+    },
+    "seaquest": {
+      "obs_shape": [
+        10,
+        10,
+        10
+      ],
+      "num_actions": 6,
+      "minimal_action_set": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "sticky_action_prob": 0.1,
+      "reward_values": [
+        0.0,
+        1.0
+      ],
+      "return_mean": 0.11,
+      "return_std": 0.3713488925525429,
+      "return_min": 0.0,
+      "return_max": 2.0,
+      "length_mean": 34.13,
+      "length_max": 214
+    },
+    "space_invaders": {
+      "obs_shape": [
+        10,
+        10,
+        6
+      ],
+      "num_actions": 6,
+      "minimal_action_set": [
+        0,
+        1,
+        3,
+        5
+      ],
+      "sticky_action_prob": 0.1,
+      "reward_values": [
+        0.0,
+        1.0
+      ],
+      "return_mean": 2.88,
+      "return_std": 2.0507559581773744,
+      "return_min": 0.0,
+      "return_max": 10.0,
+      "length_mean": 47.01,
+      "length_max": 185
+    }
+  }
+}
