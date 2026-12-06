@@ -10,6 +10,7 @@ from minatar import Environment
 
 from src.agent import DQNAgent
 from src.replay_buffer import ReplayBuffer
+from src.losses import HLGaussLoss
 
 BATCH_SIZE = 32
 BUFFER_SIZE = 100000
@@ -26,6 +27,10 @@ def parse_args():
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--num-frames", type=int, default=5000000)
     parser.add_argument("--lr", type=float, default=0.0001)
+    parser.add_argument("--loss", type=str, default="mse", choices=["mse", "hlgauss"])
+    parser.add_argument("--v-min", type=float, default=-1.0)
+    parser.add_argument("--v-max", type=float, default=10.0)
+    parser.add_argument("--num-bins", type=int, default=51)
     return parser.parse_args()
 
 def set_seed(seed):
@@ -49,9 +54,9 @@ def main():
     env.seed(args.seed)
     in_channels = env.state_shape()[2]
     num_actions = env.num_actions()  
+    categorical_loss = None if args.loss == "mse" else HLGaussLoss(v_min = args.v_min, v_max = args.v_max, num_bins = args.num_bins)
 
-
-    agent = DQNAgent(in_channels = in_channels, num_actions = num_actions, device = device, lr = args.lr, gamma = GAMMA, seed = args.seed)
+    agent = DQNAgent(in_channels = in_channels, num_actions = num_actions, device = device, lr = args.lr, gamma = GAMMA, seed = args.seed, categorical_loss = categorical_loss)
     buffer = ReplayBuffer(capacity = BUFFER_SIZE, obs_shape = env.state_shape(), seed = args.seed)
 
     env.reset()
@@ -93,11 +98,11 @@ def main():
                 agent.update_target()
 
     os.makedirs("results/runs", exist_ok=True)
-    out_path = f"results/runs/{args.game}_mse_seed{args.seed}.json"
+    out_path = f"results/runs/{args.game}_{args.loss}_seed{args.seed}.json"
     data = {
         "game": args.game,
         "seed": args.seed,
-        "loss": "mse",
+        "loss": args.loss,
         "lr": args.lr,
         "num_frames": args.num_frames,
         "returns": returns,
