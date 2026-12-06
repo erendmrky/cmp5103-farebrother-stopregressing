@@ -23,6 +23,6 @@ if __name__ == "__main__":
     env = Environment("breakout")
     env.reset()
     obs = torch.tensor(env.state(), dtype=torch.float32).unsqueeze(0)
-    print("girdi:", obs.shape)
+    print("input:", obs.shape)
     net = QNetwork(in_channels=4, num_outputs=6)
-    print("çıktı:", net(obs).shape)
+    print("output:", net(obs).shape)

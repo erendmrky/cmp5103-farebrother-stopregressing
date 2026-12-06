@@ -51,7 +51,7 @@ if __name__ == "__main__":
     from src.replay_buffer import ReplayBuffer
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print("cihaz:", device)
+    print("device:", device)
 
     env = Environment("breakout")
     env.seed(0)
@@ -62,12 +62,12 @@ if __name__ == "__main__":
     agent = DQNAgent(in_channels, num_actions, device, lr=1e-4, gamma=0.99)
     buf = ReplayBuffer(capacity=1000, obs_shape=env.state_shape())
 
-    # 1) select_action: epsilon=1 rastgele, epsilon=0 ağın seçtiği
+    # 1) select_action: random with epsilon=1, greedy with epsilon=0
     obs = env.state()
-    print("rastgele aksiyonlar (eps=1):", [agent.select_action(obs, 1.0) for _ in range(5)])
-    print("ağın aksiyonu (eps=0):     ", agent.select_action(obs, 0.0))
+    print("random actions (eps=1):", [agent.select_action(obs, 1.0) for _ in range(5)])
+    print("greedy action (eps=0): ", agent.select_action(obs, 0.0))
 
-    # 2) Buffer'ı rastgele oyunla doldur
+    # 2) Fill the buffer with random play
     for _ in range(500):
         obs = env.state()
         action = agent.select_action(obs, 1.0)
@@ -75,16 +75,16 @@ if __name__ == "__main__":
         buf.add(obs, action, reward, env.state(), done)
         if done:
             env.reset()
-    print("buffer'daki geçiş sayısı:", buf.size)
+    print("transitions in buffer:", buf.size)
 
-    # 3) Aynı batch üzerinde 200 güncelleme: loss düşmeli
-    #    Ödülleri yapay olarak 1 yapıyoruz ki öğrenilecek bir şey olsun
+    # 3) 200 updates on the same batch: loss should decrease
+    #    Rewards are set to 1 so that there is something to learn
     obs_b, actions_b, rewards_b, next_obs_b, dones_b = buf.sample(32, device)
     rewards_b = torch.ones_like(rewards_b)
     batch = (obs_b, actions_b, rewards_b, next_obs_b, dones_b)
     for step in range(201):
         loss = agent.update(batch)
         if step % 50 == 0:
-            print(f"adım {step:3d}: loss = {loss:.5f}")
+            print(f"step {step:3d}: loss = {loss:.5f}")
     agent.update_target()
-    print("update_target çalıştı")
+    print("update_target OK")

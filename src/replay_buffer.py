@@ -45,11 +45,11 @@ if __name__ == "__main__":
         action = i % 6
         reward, done = env.act(action)
         buf.add(obs, action, reward, env.state(), done)
-        print(f"{i+1}. ekleme: ptr={buf.ptr}, size={buf.size}")
+        print(f"add {i+1}: ptr={buf.ptr}, size={buf.size}")
         if done:
             env.reset()
 
-    print("saklanan aksiyonlar:", buf.actions)
+    print("stored actions:", buf.actions)
     obs, actions, rewards, next_obs, dones = buf.sample(3, "cpu")
     print("obs:", obs.shape, "| next_obs:", next_obs.shape)
     print("actions:", actions, "| rewards:", rewards, "| dones:", dones)

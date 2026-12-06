@@ -1,0 +1,113 @@
+import argparse
+import json
+import os
+import random
+import time
+
+import numpy as np
+import torch
+from minatar import Environment
+
+from src.agent import DQNAgent
+from src.replay_buffer import ReplayBuffer
+
+BATCH_SIZE = 32
+BUFFER_SIZE = 100000
+GAMMA = 0.99
+TARGET_UPDATE_FREQ = 1000
+REPLAY_START_SIZE = 5000
+EPS_START = 1.0
+EPS_END = 0.1
+EPS_DECAY_FRAMES = 100000
+
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--game", type=str, default="breakout")
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--num-frames", type=int, default=5000000)
+    parser.add_argument("--lr", type=float, default=0.0001)
+    return parser.parse_args()
+
+def set_seed(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+def get_epsilon(frame):
+    if frame < REPLAY_START_SIZE:
+        return EPS_START
+    progress = (frame - REPLAY_START_SIZE) / EPS_DECAY_FRAMES
+    eps =  EPS_START - (EPS_START - EPS_END) * progress
+    return max(EPS_END, eps)
+
+def main():
+    args = parse_args()
+    set_seed(args.seed)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    env = Environment(args.game)
+    env.seed(args.seed)
+    in_channels = env.state_shape()[2]
+    num_actions = env.num_actions()  
+
+
+    agent = DQNAgent(in_channels = in_channels, num_actions = num_actions, device = device, lr = args.lr, gamma = GAMMA, seed = args.seed)
+    buffer = ReplayBuffer(capacity = BUFFER_SIZE, obs_shape = env.state_shape(), seed = args.seed)
+
+    env.reset()
+    obs = env.state()
+    episode_return = 0.0
+    returns = []
+    frame_stamps = []
+    num_updates = 0
+    start_time = time.time()
+
+    for frame in range(args.num_frames):
+        epsilon = get_epsilon(frame)
+        action = agent.select_action(obs, epsilon)
+        reward, done = env.act(action)
+        next_obs = env.state()
+        buffer.add(obs = obs, action = action, reward = reward, next_obs = next_obs, done = done)
+        episode_return += reward
+        obs = next_obs
+
+        if done:
+            returns.append(episode_return)
+            frame_stamps.append(frame + 1)
+            env.reset()
+            obs = env.state()
+            episode_return = 0.0
+            
+            if len(returns) % 100 == 0:
+                avg = np.mean(returns[-100:])
+                elapsed = time.time() - start_time
+                print(f"frame {frame + 1:>8} | episode {len(returns):>6} | "
+                      f"avg return (last 100) {avg:6.2f} | eps {epsilon:.2f} | "
+                      f"{elapsed / 60:.1f} min")
+
+        if frame >= REPLAY_START_SIZE:
+            batch = buffer.sample(batch_size = BATCH_SIZE, device = device)
+            agent.update(batch)
+            num_updates = num_updates + 1
+            if num_updates % TARGET_UPDATE_FREQ == 0:
+                agent.update_target()
+
+    os.makedirs("results/runs", exist_ok=True)
+    out_path = f"results/runs/{args.game}_mse_seed{args.seed}.json"
+    data = {
+        "game": args.game,
+        "seed": args.seed,
+        "loss": "mse",
+        "lr": args.lr,
+        "num_frames": args.num_frames,
+        "returns": returns,
+        "frame_stamps": frame_stamps,
+        "total_minutes": (time.time() - start_time) / 60,
+    }
+    with open(out_path, "w") as f:
+        json.dump(data, f)
+    print("Saved:", out_path)
+        
+
+if __name__ == "__main__":
+    main()
