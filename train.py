@@ -62,14 +62,17 @@ def main():
     env.reset()
     obs = env.state()
     episode_return = 0.0
+    episode_max_q = float("-inf")
     returns = []
+    max_qs = []
     frame_stamps = []
     num_updates = 0
     start_time = time.time()
 
     for frame in range(args.num_frames):
         epsilon = get_epsilon(frame)
-        action = agent.select_action(obs, epsilon)
+        action, max_q = agent.select_action(obs, epsilon)
+        episode_max_q = max(episode_max_q, max_q)
         reward, done = env.act(action)
         next_obs = env.state()
         buffer.add(obs = obs, action = action, reward = reward, next_obs = next_obs, done = done)
@@ -78,17 +81,21 @@ def main():
 
         if done:
             returns.append(episode_return)
+            max_qs.append(episode_max_q)
             frame_stamps.append(frame + 1)
             env.reset()
             obs = env.state()
             episode_return = 0.0
+            episode_max_q = float("-inf")
             
             if len(returns) % 100 == 0:
                 avg = np.mean(returns[-100:])
+                recent_max_q = max(max_qs[-100:])
                 elapsed = time.time() - start_time
                 print(f"frame {frame + 1:>8} | episode {len(returns):>6} | "
-                      f"avg return (last 100) {avg:6.2f} | eps {epsilon:.2f} | "
-                      f"{elapsed / 60:.1f} min")
+                      f"avg return (last 100) {avg:6.2f} | "
+                      f"max Q (last 100) {recent_max_q:6.2f} | "   
+                      f"eps {epsilon:.2f} | {elapsed / 60:.1f} min")
 
         if frame >= REPLAY_START_SIZE:
             batch = buffer.sample(batch_size = BATCH_SIZE, device = device)
@@ -106,6 +113,7 @@ def main():
         "lr": args.lr,
         "num_frames": args.num_frames,
         "returns": returns,
+        "max_qs": max_qs,
         "frame_stamps": frame_stamps,
         "total_minutes": (time.time() - start_time) / 60,
     }

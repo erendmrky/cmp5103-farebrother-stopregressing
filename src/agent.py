@@ -27,13 +27,17 @@ class DQNAgent:
         return self.categorical_loss.to_q(logits)
 
     def select_action(self, obs, epsilon):
-        if self.rng.random() < epsilon:
-            return int(self.rng.integers(self.num_actions))
-
         with torch.no_grad():
             obs_t = torch.as_tensor(obs, dtype=torch.float32, device=self.device).unsqueeze(0)
             q = self.q_values(self.q_net, obs_t)
-            return int(q.argmax(dim=1).item())
+            max_q, greedy_action = q.max(dim=1)
+
+        if self.rng.random() < epsilon:
+            action = int(self.rng.integers(self.num_actions))
+        else:
+            action = int(greedy_action.item())
+        
+        return action, float(max_q.item())
 
     def update(self, batch):
         obs, actions, rewards, next_obs, dones = batch
