@@ -29,8 +29,8 @@ def parse_args():
     parser.add_argument("--lr", type=float, default=0.0001)
     parser.add_argument("--loss", type=str, default="mse", choices=["mse", "hlgauss"])
     parser.add_argument("--v-min", type=float, default=-1.0)
-    parser.add_argument("--v-max", type=float, default=10.0)
-    parser.add_argument("--num-bins", type=int, default=51)
+    parser.add_argument("--v-max", type=float, default=50)
+    parser.add_argument("--num-bins", type=int, default=101)
     return parser.parse_args()
 
 def set_seed(seed):
@@ -46,6 +46,7 @@ def get_epsilon(frame):
     return max(EPS_END, eps)
 
 def main():
+    torch.set_num_threads(1)
     args = parse_args()
     set_seed(args.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"

@@ -30,17 +30,16 @@ class HLGaussLoss:
 
 
 if __name__ == "__main__":
-    hl = HLGaussLoss(v_min=0.0, v_max=10.0, num_bins=5)
-    print("edges:  ", hl.edges)
-    print("centers:", hl.centers)
+    hl = HLGaussLoss(v_min=-1, v_max=50, num_bins=101)
+    print("first/last center:", hl.centers[0].item(), hl.centers[-1].item())
+    print("bin width:", (hl.centers[1] - hl.centers[0]).item())
     print("sigma:  ", hl.sigma)
 
-    probs = hl.to_probs(torch.tensor([6.2, 1.0, 15.0]))
+    probs = hl.to_probs(torch.tensor([0.0, 0.1, 25.0, 49.0]))
     torch.set_printoptions(precision=4, sci_mode=False)
-    print("probs:\n", probs)
     print("sum:  ", probs.sum(dim=1))
     print("mean: ", (probs * hl.centers).sum(dim=1))
 
-    logits = torch.zeros(2, 6, 5)
+    logits = torch.zeros(2, 6, 101)
     print("q (uniform):", hl.to_q(logits))
-    print("loss:", hl.loss(torch.zeros(3, 5), torch.tensor([6.2, 1.0, 15.0])))
+    print("loss:", hl.loss(torch.zeros(4, 101), torch.tensor([0.0, 0.1, 25.0, 49.0])))
