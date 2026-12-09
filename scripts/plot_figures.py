@@ -1,12 +1,12 @@
 import argparse
 import json
 import os
-
-import numpy as np
+import warnings
 
 import matplotlib
-matplotlib.use("Agg") 
+matplotlib.use("Agg")  # no window needed, just save to file
 import matplotlib.pyplot as plt
+import numpy as np
 
 GAMES = ["breakout", "asterix", "freeway", "seaquest", "space_invaders"]
 SEEDS = [0, 1, 2]
@@ -14,30 +14,40 @@ LOSSES = ["mse", "hlgauss"]
 NUM_FRAMES = 1_000_000
 BIN_SIZE = 20_000          # frames per point on the learning curve
 FINAL_WINDOW = 100_000     # "final performance" = episodes ending in the last 100k frames
+NUM_BOOTSTRAP = 1000       # resamples for the confidence interval of the aggregate curve
+
+# Mean return of a uniformly random agent (100 episodes, seed 0),
+# from results/random_baseline.json (scripts/explore_env.py)
+RANDOM_SCORES = {"breakout": 0.50, "asterix": 0.36, "freeway": 0.17,
+                 "seaquest": 0.11, "space_invaders": 2.88}
+
 STYLE = {
     "mse":     {"color": "#257de0", "label": "MSE (regression)"},
     "hlgauss": {"color": "#f47230", "label": "HL-Gauss (classification)"},
 }
 
-def load_run(runs_dir, game, loss, seed):
-    """Return (frame_stamps, returns) as arrays, or None if the run is missing."""
+
+def load_run(runs_dir, game, loss, seed, key="returns"):
+    """Return (frame_stamps, data[key]) as arrays, or None if the run or the key is missing."""
     path = os.path.join(runs_dir, f"{game}_{loss}_seed{seed}.json")
     if not os.path.exists(path):
         return None
     with open(path) as f:
         data = json.load(f)
-    return np.array(data["frame_stamps"]), np.array(data["returns"])
+    if key not in data:  # e.g. old pilot runs logged before max_qs existed
+        return None
+    return np.array(data["frame_stamps"]), np.array(data[key])
 
 
-def binned_curve(frames, returns):
-    """Mean return of the episodes that end inside each BIN_SIZE window (NaN if none)."""
+def binned_curve(frames, values):
+    """Mean value of the episodes that end inside each BIN_SIZE window (NaN if none)."""
     edges = np.arange(0, NUM_FRAMES + BIN_SIZE, BIN_SIZE)
     centers = (edges[:-1] + edges[1:]) / 2
     curve = np.full(len(centers), np.nan)
     for i in range(len(centers)):
         in_bin = (frames > edges[i]) & (frames <= edges[i + 1])
         if in_bin.any():
-            curve[i] = returns[in_bin].mean()
+            curve[i] = values[in_bin].mean()
     return centers, curve
 
 
@@ -48,12 +58,13 @@ def final_score(frames, returns):
         return np.nan
     return returns[last].mean()
 
-def aggregate_curves(runs_dir, game, loss):
+
+def aggregate_curves(runs_dir, game, loss, key="returns"):
     """Stack the binned curves of all available seeds. Returns (centers, curves) or None."""
     curves = []
     centers = None
     for seed in SEEDS:
-        run = load_run(runs_dir, game, loss, seed)
+        run = load_run(runs_dir, game, loss, seed, key)
         if run is None:
             continue
         centers, curve = binned_curve(*run)
@@ -63,16 +74,17 @@ def aggregate_curves(runs_dir, game, loss):
     return centers, np.array(curves)  # shape: (num_seeds, num_bins)
 
 
-def plot_learning_curves(runs_dir, out_path):
+def plot_learning_curves(runs_dir, out_path, key="returns", ylabel="Average return"):
     fig, axes = plt.subplots(1, len(GAMES), figsize=(3.2 * len(GAMES), 3.0))
     for ax, game in zip(axes, GAMES):
         for loss in LOSSES:
-            result = aggregate_curves(runs_dir, game, loss)
+            result = aggregate_curves(runs_dir, game, loss, key)
             if result is None:
                 continue
             centers, curves = result
             n = curves.shape[0]
-            with np.errstate(all="ignore"):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", category=RuntimeWarning)
                 mean = np.nanmean(curves, axis=0)
                 low = np.nanmin(curves, axis=0)
                 high = np.nanmax(curves, axis=0)
@@ -85,15 +97,15 @@ def plot_learning_curves(runs_dir, out_path):
         ax.set_ylim(bottom=0)
         ax.set_xlabel("Frames (millions)")
         ax.grid(color="#e7e7e7", linewidth=0.8)
-        ax.set_axisbelow(True)
         ax.spines[["top", "right"]].set_visible(False)
-    axes[0].set_ylabel("Average return")
+    axes[0].set_ylabel(ylabel)
     fig.legend(loc="upper center", ncol=len(LOSSES), frameon=False)
     fig.tight_layout(rect=(0, 0, 1, 0.9))
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     fig.savefig(out_path, dpi=200)
     plt.close(fig)
     print("Saved:", out_path)
+
 
 def final_scores(runs_dir, game, loss):
     """Final score of every available seed (runs too short to have one are skipped)."""
@@ -139,11 +151,93 @@ def plot_improvement(runs_dir, out_path):
     ax.invert_yaxis()  # first game on top
     ax.set_xlabel("HL-Gauss improvement over MSE (%)\n(final 100k frames; bar = mean, dots = seeds)")
     ax.grid(axis="x", color="#e7e7e7", linewidth=0.8)
+    ax.set_axisbelow(True)
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
     fig.savefig(out_path, dpi=200)
     plt.close(fig)
     print("Saved:", out_path)
+
+
+def iqm(values):
+    """Interquartile mean: drop the lowest and highest 25%, average the rest (NaNs ignored)."""
+    values = np.sort(values[~np.isnan(values)])
+    n = len(values)
+    k = int(0.25 * n)
+    if n - 2 * k <= 0:
+        return np.nan
+    return values[k:n - k].mean()
+
+
+def normalized_curves(runs_dir, loss):
+    """All runs of one method, each game normalized so that 0 = random agent, 1 = final MSE score.
+    Returns (centers, matrix, groups): matrix rows = runs, columns = bins; groups = game of each row."""
+    rows, groups = [], []
+    centers = None
+    for game in GAMES:
+        mse = final_scores(runs_dir, game, "mse")
+        if len(mse) == 0:
+            continue
+        random_score = RANDOM_SCORES[game]
+        scale = mse.mean() - random_score
+        if scale <= 0:
+            print(f"Skipping {game}: MSE did not beat the random agent, cannot normalize.")
+            continue
+        for seed in SEEDS:
+            run = load_run(runs_dir, game, loss, seed)
+            if run is None:
+                continue
+            centers, curve = binned_curve(*run)
+            rows.append((curve - random_score) / scale)
+            groups.append(game)
+    if not rows:
+        return None
+    return centers, np.array(rows), np.array(groups)
+
+
+def iqm_with_ci(matrix, groups, rng):
+    """IQM per bin, plus a 95% CI from a bootstrap that resamples runs within each game."""
+    num_bins = matrix.shape[1]
+    point = np.array([iqm(matrix[:, j]) for j in range(num_bins)])
+    game_rows = [np.flatnonzero(groups == g) for g in np.unique(groups)]
+    boot = np.empty((NUM_BOOTSTRAP, num_bins))
+    for b in range(NUM_BOOTSTRAP):
+        idx = np.concatenate([rng.choice(rows, size=len(rows)) for rows in game_rows])
+        sample = matrix[idx]
+        boot[b] = [iqm(sample[:, j]) for j in range(num_bins)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        low, high = np.nanpercentile(boot, [2.5, 97.5], axis=0)
+    return point, low, high
+
+
+def plot_aggregate(runs_dir, out_path):
+    rng = np.random.default_rng(0)  # fixed seed so the CI is the same every time
+    fig, ax = plt.subplots(figsize=(5.5, 3.5))
+    for loss in LOSSES:
+        result = normalized_curves(runs_dir, loss)
+        if result is None:
+            continue
+        centers, matrix, groups = result
+        point, low, high = iqm_with_ci(matrix, groups, rng)
+        x = centers / 1e6
+        style = STYLE[loss]
+        ax.plot(x, point, color=style["color"], linewidth=1.5,
+                label=f"{style['label']} ({len(matrix)} runs)")
+        ax.fill_between(x, low, high, color=style["color"], alpha=0.2, linewidth=0)
+    ax.axhline(1.0, color="#c2c2c2", linewidth=1, linestyle="--")
+    ax.set_xlabel("Frames (millions)")
+    ax.set_ylabel("IQM normalized score\n(0 = random, 1 = final MSE)")
+    ax.grid(color="#e7e7e7", linewidth=0.8)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False)
+    fig.tight_layout()
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    fig.savefig(out_path, dpi=200)
+    plt.close(fig)
+    print("Saved:", out_path)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -163,4 +257,7 @@ if __name__ == "__main__":
                       f"empty bins={np.isnan(curve).sum()}")
 
     plot_learning_curves(args.runs_dir, os.path.join("figures", "learning_curves.png"))
+    plot_learning_curves(args.runs_dir, os.path.join("figures", "max_q.png"),
+                         key="max_qs", ylabel="Max Q per episode")
     plot_improvement(args.runs_dir, os.path.join("figures", "final_improvement.png"))
+    plot_aggregate(args.runs_dir, os.path.join("figures", "aggregate_iqm.png"))
