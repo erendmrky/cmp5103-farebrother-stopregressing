@@ -31,6 +31,9 @@ def parse_args():
     parser.add_argument("--v-min", type=float, default=-1.0)
     parser.add_argument("--v-max", type=float, default=50)
     parser.add_argument("--num-bins", type=int, default=101)
+    parser.add_argument("--spike-prob", type=float, default=0.0)
+    parser.add_argument("--spike-size", type=float, default=0.0)
+    parser.add_argument("--out-dir", default="results/runs")
     return parser.parse_args()
 
 def set_seed(seed):
@@ -60,6 +63,8 @@ def main():
     agent = DQNAgent(in_channels = in_channels, num_actions = num_actions, device = device, lr = args.lr, gamma = GAMMA, seed = args.seed, categorical_loss = categorical_loss)
     buffer = ReplayBuffer(capacity = BUFFER_SIZE, obs_shape = env.state_shape(), seed = args.seed)
 
+    spike_rng = np.random.default_rng(args.seed + 1000)
+
     env.reset()
     obs = env.state()
     episode_return = 0.0
@@ -75,8 +80,11 @@ def main():
         action, max_q = agent.select_action(obs, epsilon)
         episode_max_q = max(episode_max_q, max_q)
         reward, done = env.act(action)
+        learn_reward = reward
+        if args.spike_prob > 0 and spike_rng.random() < args.spike_prob:
+            learn_reward += args.spike_size * spike_rng.choice([-1.0, 1.0])
         next_obs = env.state()
-        buffer.add(obs = obs, action = action, reward = reward, next_obs = next_obs, done = done)
+        buffer.add(obs = obs, action = action, reward = learn_reward, next_obs = next_obs, done = done)
         episode_return += reward
         obs = next_obs
 
@@ -105,8 +113,9 @@ def main():
             if num_updates % TARGET_UPDATE_FREQ == 0:
                 agent.update_target()
 
-    os.makedirs("results/runs", exist_ok=True)
-    out_path = f"results/runs/{args.game}_{args.loss}_seed{args.seed}.json"
+    os.makedirs(args.out_dir, exist_ok=True)
+    suffix = f"_spike{args.spike_size:g}" if args.spike_prob > 0 else ""
+    out_path = os.path.join(args.out_dir, f"{args.game}_{args.loss}{suffix}_seed{args.seed}.json")
     data = {
         "game": args.game,
         "seed": args.seed,
@@ -117,6 +126,8 @@ def main():
         "max_qs": max_qs,
         "frame_stamps": frame_stamps,
         "total_minutes": (time.time() - start_time) / 60,
+        "spike_prob": args.spike_prob,
+        "spike_size": args.spike_size,
     }
     with open(out_path, "w") as f:
         json.dump(data, f)
