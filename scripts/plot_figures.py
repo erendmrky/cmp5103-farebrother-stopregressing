@@ -25,11 +25,13 @@ STYLE = {
     "mse":     {"color": "#257de0", "label": "MSE (regression)"},
     "hlgauss": {"color": "#f47230", "label": "HL-Gauss (classification)"},
 }
+SPIKE_GAMES = ["breakout", "space_invaders"]
+SPIKE_SIZES = [0, 10, 100]  # K = 0 is the noise-free main experiment
 
 
-def load_run(runs_dir, game, loss, seed, key="returns"):
+def load_run(runs_dir, game, loss, seed, key="returns", tag=""):
     """Return (frame_stamps, data[key]) as arrays, or None if the run or the key is missing."""
-    path = os.path.join(runs_dir, f"{game}_{loss}_seed{seed}.json")
+    path = os.path.join(runs_dir, f"{game}_{loss}{tag}_seed{seed}.json")
     if not os.path.exists(path):
         return None
     with open(path) as f:
@@ -107,11 +109,11 @@ def plot_learning_curves(runs_dir, out_path, key="returns", ylabel="Average retu
     print("Saved:", out_path)
 
 
-def final_scores(runs_dir, game, loss):
+def final_scores(runs_dir, game, loss, tag=""):
     """Final score of every available seed (runs too short to have one are skipped)."""
     scores = []
     for seed in SEEDS:
-        run = load_run(runs_dir, game, loss, seed)
+        run = load_run(runs_dir, game, loss, seed, tag=tag)
         if run is None:
             continue
         score = final_score(*run)
@@ -133,7 +135,7 @@ def plot_improvement(runs_dir, out_path):
         names.append(game)
         bars.append(improvement)
         dots.append((hl - base) / base * 100)
-        print(f"{game:15s} {base:7.2f} ± {mse.std():4.2f} {hl.mean():7.2f} ± {hl.std():4.2f} "
+        print(f"{game:15s} {base:7.2f} ± {mse.std(ddof = 1):4.2f} {hl.mean():7.2f} ± {hl.std(ddof = 1):4.2f} "
               f"{improvement:+10.1f}%")
 
     if not names:
@@ -238,10 +240,72 @@ def plot_aggregate(runs_dir, out_path):
     plt.close(fig)
     print("Saved:", out_path)
 
+def spike_scores(main_dir, spikes_dir, game, loss, k):
+    """Final scores for spike size k (k = 0 comes from the main experiment)."""
+    if k == 0:
+        return final_scores(main_dir, game, loss)
+    return final_scores(spikes_dir, game, loss, tag=f"_spike{k}")
+
+
+def plot_spikes(main_dir, spikes_dir, out_path):
+    """Extension: final return (top) and fraction of the noise-free score kept (bottom) vs spike size."""
+    fig, axes = plt.subplots(2, len(SPIKE_GAMES), figsize=(4.2 * len(SPIKE_GAMES), 6), sharex=True)
+    x = np.arange(len(SPIKE_SIZES))
+    offsets = {"mse": -0.06, "hlgauss": 0.06}  # keep the two methods' dots apart
+    found_spike_runs = False
+    print(f"\n{'game':15s} {'loss':8s} {'K':>4s} {'final return':>16s} {'% of K=0':>9s}")
+    for col, game in enumerate(SPIKE_GAMES):
+        for loss in LOSSES:
+            style = STYLE[loss]
+            base_scores = spike_scores(main_dir, spikes_dir, game, loss, 0)
+            base = base_scores.mean() if len(base_scores) else np.nan
+            means, kept = [], []
+            for i, k in enumerate(SPIKE_SIZES):
+                s = spike_scores(main_dir, spikes_dir, game, loss, k)
+                if len(s) == 0:
+                    means.append(np.nan)
+                    kept.append(np.nan)
+                    continue
+                if k > 0:
+                    found_spike_runs = True
+                means.append(s.mean())
+                kept.append(s.mean() / base)
+                xs = np.full(len(s), x[i] + offsets[loss])
+                axes[0, col].scatter(xs, s, color=style["color"], s=14, alpha=0.6)
+                axes[1, col].scatter(xs, s / base, color=style["color"], s=14, alpha=0.6)
+                spread = s.std(ddof=1) if len(s) > 1 else 0.0
+                print(f"{game:15s} {loss:8s} {k:4d} {s.mean():8.2f} ± {spread:5.2f} {s.mean() / base * 100:8.1f}%")
+            label = style["label"] if col == 0 else None
+            axes[0, col].plot(x + offsets[loss], means, color=style["color"], marker="o", linewidth=1.5, label=label)
+            axes[1, col].plot(x + offsets[loss], kept, color=style["color"], marker="o", linewidth=1.5)
+        axes[0, col].set_title(game)
+        axes[1, col].axhline(1.0, color="#c2c2c2", linewidth=1, linestyle="--")
+        axes[1, col].set_xticks(x)
+        axes[1, col].set_xticklabels([f"K = {k}" for k in SPIKE_SIZES])
+        axes[1, col].set_xlabel("reward spike size (±K with probability 0.01)")
+        for row in range(2):
+            axes[row, col].set_ylim(bottom=0)
+            axes[row, col].grid(color="#e7e7e7", linewidth=0.8)
+            axes[row, col].spines[["top", "right"]].set_visible(False)
+    axes[0, 0].set_ylabel("Final return")
+    axes[1, 0].set_ylabel("Fraction of noise-free score")
+
+    if not found_spike_runs:
+        print("No spike runs found yet, skipping spike plot.")
+        plt.close(fig)
+        return
+    fig.legend(loc="upper center", ncol=len(LOSSES), frameon=False)
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    fig.savefig(out_path, dpi=200)
+    plt.close(fig)
+    print("Saved:", out_path)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs-dir", default="results/runs")
+    parser.add_argument("--spikes-dir", default="results/runs_spikes")
     args = parser.parse_args()
 
     for game in GAMES:
@@ -261,3 +325,5 @@ if __name__ == "__main__":
                          key="max_qs", ylabel="Max Q per episode")
     plot_improvement(args.runs_dir, os.path.join("figures", "final_improvement.png"))
     plot_aggregate(args.runs_dir, os.path.join("figures", "aggregate_iqm.png"))
+
+    plot_spikes(args.runs_dir, args.spikes_dir, os.path.join("figures", "spike_robustness.png"))
