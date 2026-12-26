@@ -19,7 +19,7 @@ from src.losses import HLGaussLoss
 # DQN settings, the same as in the MinAtar reference DQN
 BATCH_SIZE = 32
 BUFFER_SIZE = 100000
-GAMMA = 0.99
+GAMMA = 0.99                # discount factor
 TARGET_UPDATE_FREQ = 1000   # copy the weights to the target network every 1000 updates
 REPLAY_START_SIZE = 5000    # frames of random play before learning starts
 EPS_START = 1.0
@@ -54,7 +54,7 @@ def set_seed(seed):
 
 
 def get_epsilon(frame):
-    """Exploration rate: 1.0 until learning starts, then linear decay to EPS_END."""
+    """Epsilon of epsilon-greedy: 1.0 until learning starts, then linear decay to EPS_END."""
     if frame < REPLAY_START_SIZE:
         return EPS_START
     progress = (frame - REPLAY_START_SIZE) / EPS_DECAY_FRAMES
@@ -95,7 +95,7 @@ def main():
     start_time = time.time()
 
     for frame in range(args.num_frames):
-        # 1) Act in the environment
+        # 1) Act in the environment: in state s take action a, observe r and s'
         epsilon = get_epsilon(frame)
         action, max_q = agent.select_action(obs, epsilon)
         episode_max_q = max(episode_max_q, max_q)
@@ -129,7 +129,8 @@ def main():
                       f"max Q (last 100) {recent_max_q:6.2f} | "
                       f"eps {epsilon:.2f} | {elapsed / 60:.1f} min")
 
-        # 3) Learn: one update per frame
+        # 3) Learn: one update per frame, on a random batch of stored transitions.
+        #    Random batches break the similarity between consecutive steps.
         if frame >= REPLAY_START_SIZE:
             batch = buffer.sample(batch_size=BATCH_SIZE, device=device)
             agent.update(batch)

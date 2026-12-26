@@ -1,6 +1,11 @@
-"""DQN agent that can be trained with MSE (regression) or HL-Gauss (classification).
+"""DQN agent that can be trained with MSE or HL-Gauss.
 
 The two versions differ only in the size of the output layer and in the loss.
+
+Q-learning:  Q(s,a) <- Q(s,a) + alpha * [sample - Q(s,a)]
+                         sample = r + gamma * max_a' Q(s',a')
+DQN uses the same idea, but Q is a neural network, so its weights are updated with
+the gradient of a loss instead of changing one entry of a table.
 """
 import numpy as np
 import torch
@@ -18,17 +23,20 @@ class DQNAgent:
     def __init__(self, in_channels, num_actions, device, lr, gamma, seed=0, categorical_loss=None):
         self.num_actions = num_actions
         self.device = device
-        self.gamma = gamma
+        self.gamma = gamma  # discount factor: how much future rewards count
         self.rng = np.random.default_rng(seed)
         self.categorical_loss = categorical_loss
         # MSE: one value per action. HL-Gauss: num_bins logits per action.
         num_outputs = self.num_actions if self.categorical_loss is None else self.num_actions * categorical_loss.num_bins
 
+        # q_net is Q(s,a). target_net is an older copy of it, used only for max_a' Q(s',a'),
+        # so the target does not move after every update.
         self.q_net = QNetwork(in_channels, num_outputs).to(device)
         self.target_net = QNetwork(in_channels, num_outputs).to(device)
 
         # Both networks start with the same weights
         self.target_net.load_state_dict(self.q_net.state_dict())
+        # lr plays the role of the step size alpha
         self.optimizer = torch.optim.Adam(self.q_net.parameters(), lr=lr)
 
     def q_values(self, net, obs):
@@ -50,32 +58,36 @@ class DQNAgent:
             max_q, greedy_action = q.max(dim=1)
 
         if self.rng.random() < epsilon:
-            action = int(self.rng.integers(self.num_actions))
+            action = int(self.rng.integers(self.num_actions))  # exploration
         else:
-            action = int(greedy_action.item())
+            action = int(greedy_action.item())  # exploitation: argmax_a Q(s,a)
 
         return action, float(max_q.item())
 
     def update(self, batch):
         """One gradient step on a batch of transitions. Returns the loss."""
-        obs, actions, rewards, next_obs, dones = batch
+        obs, actions, rewards, next_obs, dones = batch  # s, a, r, s', episode ended
 
         with torch.no_grad():
-            # Target y = r + gamma * max_a' Q_target(s', a'); no bootstrap after terminal states
+            # target = y = the "sample" of Q-learning: r + gamma * max_a' Q_target(s',a')
+            # (1 - dones) removes the future term when the episode ended
             next_q = self.q_values(self.target_net, next_obs).max(dim=1).values
             target = rewards + self.gamma * (1 - dones) * next_q
 
         if self.categorical_loss is None:
-            # Regression: squared error between Q(s, a) and the target
+            # Regression: loss = (y - Q(s,a))^2, where y - Q(s,a) is the TD error
+            # gather picks Q(s,a) of the action that was taken
             q_all = self.q_net(obs)
             q_sa = q_all.gather(1, actions.unsqueeze(1)).squeeze(1)
             loss = F.mse_loss(q_sa, target)
         else:
-            # Classification: logits of the taken actions against the target histogram
+            # Classification: loss = -sum_i p_i * log(q_i)
+            # p = histogram of y, q = softmax of the logits of the action that was taken
             logits = self.q_net(obs).view(-1, self.num_actions, self.categorical_loss.num_bins)
             logits_sa = logits[torch.arange(len(actions), device=actions.device), actions]
             loss = self.categorical_loss.loss(logits_sa, target)
 
+        # Move the weights a small step against the gradient of the loss
         self.optimizer.zero_grad()
         loss.backward()
         self.optimizer.step()
