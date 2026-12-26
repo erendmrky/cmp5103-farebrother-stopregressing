@@ -1,10 +1,14 @@
+"""Extension: rare reward spikes of +K or -K. 2 games x 2 spike sizes x 3 seeds x 2 losses = 24 runs.
+
+Finished runs are skipped, so the script can be stopped and started again.
+The runs without spikes (K = 0) come from the main experiment (run_all.py).
+"""
 import os
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-# Extension: robustness to sparse outlier reward spikes (see README)
 GAMES = ["breakout", "space_invaders"]
 SEEDS = [0, 1, 2]
 LOSSES = ["mse", "hlgauss"]
@@ -27,6 +31,7 @@ def run_one(name, command):
     return name, result.returncode, minutes
 
 
+# 1) List all runs
 runs = []
 for seed in SEEDS:
     for spike in SPIKE_SIZES:
@@ -39,6 +44,7 @@ for seed in SEEDS:
                            "--out-dir", OUT_DIR]
                 runs.append((name, command))
 
+# 2) Skip the runs that already have a results file
 todo = []
 for name, command in runs:
     if os.path.exists(os.path.join(OUT_DIR, f"{name}.json")):
@@ -46,6 +52,7 @@ for name, command in runs:
     todo.append((name, command))
 print(f"{len(runs) - len(todo)} done, {len(todo)} to run")
 
+# 3) Run the rest; the threads only start train.py processes and wait for them
 with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
     futures = [pool.submit(run_one, name, command) for name, command in todo]
     for i, future in enumerate(as_completed(futures), start=1):

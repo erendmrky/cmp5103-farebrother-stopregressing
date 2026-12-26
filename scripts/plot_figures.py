@@ -1,3 +1,5 @@
+"""Result figures and tables of the report, made from the saved runs (no training).
+"""
 import argparse
 import json
 import os
@@ -77,6 +79,8 @@ def aggregate_curves(runs_dir, game, loss, key="returns"):
 
 
 def plot_learning_curves(runs_dir, out_path, key="returns", ylabel="Average return"):
+    """One panel per game: mean over seeds (line) and min-max over seeds (shaded).
+    Used for the returns and, with key="max_qs", for the largest Q-values."""
     fig, axes = plt.subplots(1, len(GAMES), figsize=(3.2 * len(GAMES), 3.0))
     for ax, game in zip(axes, GAMES):
         for loss in LOSSES:
@@ -123,6 +127,7 @@ def final_scores(runs_dir, game, loss, tag=""):
 
 
 def plot_improvement(runs_dir, out_path):
+    """Improvement of HL-Gauss over MSE per game; also prints the table of final scores."""
     names, bars, dots = [], [], []
     print(f"\n{'game':15s} {'MSE':>14s} {'HL-Gauss':>14s} {'improvement':>12s}")
     for game in GAMES:
@@ -135,7 +140,7 @@ def plot_improvement(runs_dir, out_path):
         names.append(game)
         bars.append(improvement)
         dots.append((hl - base) / base * 100)
-        print(f"{game:15s} {base:7.2f} ± {mse.std(ddof = 1):4.2f} {hl.mean():7.2f} ± {hl.std(ddof = 1):4.2f} "
+        print(f"{game:15s} {base:7.2f} ± {mse.std(ddof=1):4.2f} {hl.mean():7.2f} ± {hl.std(ddof=1):4.2f} "
               f"{improvement:+10.1f}%")
 
     if not names:
@@ -215,6 +220,7 @@ def iqm_with_ci(matrix, groups, rng):
 
 
 def plot_aggregate(runs_dir, out_path):
+    """IQM of the normalized score over all games, with a 95% confidence interval."""
     rng = np.random.default_rng(0)  # fixed seed so the CI is the same every time
     fig, ax = plt.subplots(figsize=(5.5, 3.5))
     for loss in LOSSES:
@@ -239,6 +245,7 @@ def plot_aggregate(runs_dir, out_path):
     fig.savefig(out_path, dpi=200)
     plt.close(fig)
     print("Saved:", out_path)
+
 
 def spike_scores(main_dir, spikes_dir, game, loss, k):
     """Final scores for spike size k (k = 0 comes from the main experiment)."""

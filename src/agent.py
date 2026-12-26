@@ -1,25 +1,38 @@
+"""DQN agent that can be trained with MSE (regression) or HL-Gauss (classification).
+
+The two versions differ only in the size of the output layer and in the loss.
+"""
 import numpy as np
 import torch
 import torch.nn.functional as F
 
 from src.networks import QNetwork
 
+
 class DQNAgent:
-    def __init__(self, in_channels, num_actions, device, lr, gamma, seed=0, categorical_loss = None):
+    """DQN with a target network and epsilon-greedy exploration.
+
+    categorical_loss=None gives the MSE baseline; an HLGaussLoss object gives HL-Gauss.
+    """
+
+    def __init__(self, in_channels, num_actions, device, lr, gamma, seed=0, categorical_loss=None):
         self.num_actions = num_actions
         self.device = device
         self.gamma = gamma
         self.rng = np.random.default_rng(seed)
         self.categorical_loss = categorical_loss
-        num_outputs = self.num_actions if self.categorical_loss == None else self.num_actions * categorical_loss.num_bins
+        # MSE: one value per action. HL-Gauss: num_bins logits per action.
+        num_outputs = self.num_actions if self.categorical_loss is None else self.num_actions * categorical_loss.num_bins
 
         self.q_net = QNetwork(in_channels, num_outputs).to(device)
         self.target_net = QNetwork(in_channels, num_outputs).to(device)
 
+        # Both networks start with the same weights
         self.target_net.load_state_dict(self.q_net.state_dict())
-        self.optimizer = torch.optim.Adam(self.q_net.parameters(), lr = lr)
+        self.optimizer = torch.optim.Adam(self.q_net.parameters(), lr=lr)
 
     def q_values(self, net, obs):
+        """Q-values of all actions, shape (B, num_actions), for either loss."""
         out = net(obs)
         if self.categorical_loss is None:
             return out
@@ -27,6 +40,10 @@ class DQNAgent:
         return self.categorical_loss.to_q(logits)
 
     def select_action(self, obs, epsilon):
+        """Epsilon-greedy action for one observation. Returns (action, largest Q-value).
+
+        Q is computed for random actions too, so that it can be logged at every step.
+        """
         with torch.no_grad():
             obs_t = torch.as_tensor(obs, dtype=torch.float32, device=self.device).unsqueeze(0)
             q = self.q_values(self.q_net, obs_t)
@@ -36,21 +53,25 @@ class DQNAgent:
             action = int(self.rng.integers(self.num_actions))
         else:
             action = int(greedy_action.item())
-        
+
         return action, float(max_q.item())
 
     def update(self, batch):
+        """One gradient step on a batch of transitions. Returns the loss."""
         obs, actions, rewards, next_obs, dones = batch
 
         with torch.no_grad():
+            # Target y = r + gamma * max_a' Q_target(s', a'); no bootstrap after terminal states
             next_q = self.q_values(self.target_net, next_obs).max(dim=1).values
             target = rewards + self.gamma * (1 - dones) * next_q
 
         if self.categorical_loss is None:
+            # Regression: squared error between Q(s, a) and the target
             q_all = self.q_net(obs)
             q_sa = q_all.gather(1, actions.unsqueeze(1)).squeeze(1)
             loss = F.mse_loss(q_sa, target)
         else:
+            # Classification: logits of the taken actions against the target histogram
             logits = self.q_net(obs).view(-1, self.num_actions, self.categorical_loss.num_bins)
             logits_sa = logits[torch.arange(len(actions), device=actions.device), actions]
             loss = self.categorical_loss.loss(logits_sa, target)
@@ -62,9 +83,12 @@ class DQNAgent:
         return loss.item()
 
     def update_target(self):
+        """Copy the weights of the Q-network to the target network."""
         self.target_net.load_state_dict(self.q_net.state_dict())
 
+
 if __name__ == "__main__":
+    # Quick check of both modes: output shapes, and the loss should fall on a fixed batch
     from minatar import Environment
     from src.replay_buffer import ReplayBuffer
     from src.losses import HLGaussLoss
@@ -96,7 +120,7 @@ if __name__ == "__main__":
         # 2) Fill the buffer with random play
         for _ in range(500):
             obs = env.state()
-            action = agent.select_action(obs, 1.0)
+            action, _ = agent.select_action(obs, 1.0)
             reward, done = env.act(action)
             buf.add(obs, action, reward, env.state(), done)
             if done:

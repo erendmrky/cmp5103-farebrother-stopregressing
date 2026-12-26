@@ -1,3 +1,7 @@
+"""Main experiment: 5 games x 3 seeds x 2 losses = 30 runs of train.py, 6 at a time.
+
+Finished runs are skipped, so the script can be stopped and started again.
+"""
 import os
 import subprocess
 import sys
@@ -8,7 +12,7 @@ GAMES = ["breakout", "asterix", "freeway", "seaquest", "space_invaders"]
 SEEDS = [0, 1, 2]
 LOSSES = ["mse", "hlgauss"]
 NUM_FRAMES = 1000000
-MAX_WORKERS = 6  
+MAX_WORKERS = 6
 
 
 def run_one(name, command):
@@ -19,19 +23,21 @@ def run_one(name, command):
     with open(log_path, "w") as f:
         result = subprocess.run(command, stdout=f, stderr=subprocess.STDOUT)
     minutes = (time.time() - start) / 60
-    return name, result.returncode, minutes  
+    return name, result.returncode, minutes
 
 
+# 1) List all runs
 runs = []
 for seed in SEEDS:
     for game in GAMES:
         for loss in LOSSES:
             name = f"{game}_{loss}_seed{seed}"
-            command = [sys.executable, "train.py", "--game", game, "--seed", str(seed),
+            command = [sys.executable, "-u", "train.py", "--game", game, "--seed", str(seed),
                        "--loss", loss, "--num-frames", str(NUM_FRAMES)]
             runs.append((name, command))
 
 
+# 2) Skip the runs that already have a results file
 todo = []
 for name, command in runs:
     json_path = os.path.join("results", "runs", f"{name}.json")
@@ -41,6 +47,7 @@ for name, command in runs:
 print(f"{len(runs) - len(todo)} done, {len(todo)} to run")
 
 
+# 3) Run the rest; the threads only start train.py processes and wait for them
 with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
     futures = [pool.submit(run_one, name, command) for name, command in todo]
     for i, future in enumerate(as_completed(futures), start=1):
