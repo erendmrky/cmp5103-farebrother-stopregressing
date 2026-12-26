@@ -4,7 +4,7 @@ A scaled-down reproduction of **Farebrother et al., "Stop Regressing: Training V
 
 The paper replaces the mean-squared-error (MSE) regression loss of value-based deep RL with a cross-entropy loss on a categorical (histogram) representation of the value, and finds that the **HL-Gauss** target distribution works best. This repository reimplements DQN with both losses from scratch, compares them on the five [MinAtar](https://github.com/kenjyoung/MinAtar) games, and adds an extension that tests robustness to sparse outlier reward spikes.
 
-**Report page:** 
+The full explanation of the method and the discussion of the results are in the project report (submitted as a PDF).
 
 ## Repository layout
 
@@ -20,7 +20,9 @@ The paper replaces the mean-squared-error (MSE) regression loss of value-based d
 | `scripts/plot_figures.py` | All result figures and tables, from the saved JSON files |
 | `scripts/method_figures.py` | Figures for the method section (no training needed) |
 | `scripts/explore_env.py` | Random-agent baseline on the five games |
-| `results/` | Saved runs (JSON), logs and the git commit each experiment was run with |
+| `results/runs/`, `results/runs_spikes/` | Saved runs (JSON) of the main experiment and the extension |
+| `results/runs_pilot/` | Early test runs, used only to choose the value range; not part of the reported results |
+| `results/*_commit.txt` | Git commit each experiment was run with |
 | `figures/` | Generated figures |
 
 ## Setup
@@ -60,7 +62,9 @@ python scripts/run_spikes.py
 python scripts/explore_env.py
 ```
 
-Both runners skip runs whose JSON file already exists, so they can be stopped and restarted. The exact code version of each experiment is stored in `results/main_experiment_commit.txt` and `results/extension_commit.txt` (`git checkout <hash>` restores it).
+Both runners skip runs whose JSON file already exists, so they can be stopped and restarted. Because the saved results are included in this repository, **move or delete `results/runs/` and `results/runs_spikes/` first** to really rerun everything. Runs with the same seed can differ slightly on a GPU.
+
+The exact code version of each experiment is stored in `results/main_experiment_commit.txt` and `results/extension_commit.txt` (`git checkout <hash>` restores it).
 
 ## Figures
 
@@ -83,20 +87,19 @@ Both runners skip runs whose JSON file already exists, so they can be stopped an
 | Seeds | 3 per setting |
 | Optimizer | Adam, learning rate 1e-4 for **both** losses |
 | Discount γ | 0.99 |
+| Replay buffer / batch size | 100,000 / 32 |
+| Learning starts / update frequency | after 5,000 frames / one update per frame |
+| Target network update | every 1,000 updates |
+| Exploration ε | 1.0 for the first 5,000 frames, then linear to 0.1 over 100,000 frames |
 | HL-Gauss support | [−1, 50], 101 bins, σ/ς = 0.75 |
 | Extension | reward spike ±K with probability 0.01 per step, K ∈ {10, 100}; added only to the reward used for learning |
 
-
-The full hyperparameter table and the list of implementation details are on the report page.
+The implementation details that the paper leaves open are discussed in the report.
 
 ## References
 
 - J. Farebrother et al., *Stop Regressing: Training Value Functions via Classification for Scalable Deep RL*, ICML 2024.
 - K. Young and T. Tian, *MinAtar: An Atari-Inspired Testbed for Thorough and Reproducible Reinforcement Learning Experiments*, 2019. The DQN in this repository was written by me with [`examples/dqn.py`](https://github.com/kenjyoung/MinAtar/blob/4241f24685622cfb52f843cab9bbcf385a53484a/examples/dqn.py) (commit `4241f24`) as a reference; no code from it is included.
-
-## AI use
-
-AI tools were used as explaining the paper, reviewing and debugging my code, and writing the helper scripts (`scripts/`).
 
 ## License
 
