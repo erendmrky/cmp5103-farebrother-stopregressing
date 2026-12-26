@@ -6,6 +6,8 @@ The paper replaces the mean-squared-error (MSE) regression loss of value-based d
 
 The full explanation of the method and the discussion of the results are in the project report (submitted as a PDF).
 
+**Report page:** https://erendmrky.github.io/cmp5103-farebrother-stopregressing/
+
 ## Repository layout
 
 | Path | What it is |
@@ -24,6 +26,7 @@ The full explanation of the method and the discussion of the results are in the 
 | `results/runs_pilot/` | Early test runs, used only to choose the value range; not part of the reported results |
 | `results/*_commit.txt` | Git commit each experiment was run with |
 | `figures/` | Generated figures |
+| `docs/` | Report web page (GitHub Pages) |
 
 ## Setup
 

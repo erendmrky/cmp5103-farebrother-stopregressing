@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stop Regressing on MinAtar | Eren Demirkaya</title>
+  <meta name="description" content="A scaled-down reproduction of HL-Gauss vs. MSE value learning in DQN on the five MinAtar games, with a new robustness test.">
+  <meta name="author" content="Eren Demirkaya">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Stop Regressing on MinAtar">
+  <meta property="og:description" content="A scaled-down reproduction of HL-Gauss vs. MSE value learning in DQN on the five MinAtar games, with a new robustness test.">
+  <meta property="og:url" content="https://erendmrky.github.io/cmp5103-farebrother-stopregressing/">
+  <meta property="og:image" content="https://erendmrky.github.io/cmp5103-farebrother-stopregressing/static/images/aggregate_iqm.png">
+  <link rel="icon" type="image/x-icon" href="static/images/favicon.ico">
+  <link rel="stylesheet" href="static/css/bulma.min.css">
+  <link rel="stylesheet" href="static/css/index.css">
+  <link rel="stylesheet" href="static/css/report.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script defer src="static/js/fontawesome.all.min.js"></script>
+</head>
+<body>
+<main id="main-content">
+<section class="hero">
+  <div class="hero-body">
+    <div class="container is-max-desktop has-text-centered">
+      <h1 class="title is-1 publication-title">Stop Regressing on MinAtar</h1>
+      <p class="is-size-5">HL-Gauss classification vs. MSE regression in DQN: a reproduction of Farebrother et al. (ICML 2024)</p>
+      <div class="is-size-5 publication-authors"><span class="author-block">Eren Demirkaya</span></div>
+      <div class="is-size-6 publication-authors"><span class="author-block">CMP5103 Artificial Intelligence, Bahçeşehir University, Fall 2026</span></div>
+      <div class="publication-links">
+<span class="link-block"><a href="static/pdfs/CMP5103_Project_Report.pdf" target="_blank" rel="noopener" class="external-link button is-normal is-rounded is-dark"><span class="icon"><i class="fas fa-file-pdf"></i></span><span>Report</span></a></span>
+<span class="link-block"><a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing" target="_blank" rel="noopener" class="external-link button is-normal is-rounded is-dark"><span class="icon"><i class="fab fa-github"></i></span><span>Code</span></a></span>
+<span class="link-block"><a href="https://proceedings.mlr.press/v235/farebrother24a.html" target="_blank" rel="noopener" class="external-link button is-normal is-rounded is-dark"><span class="icon"><i class="fas fa-book"></i></span><span>Original paper</span></a></span>
+      </div>
+    </div>
+  </div>
+</section>
+<nav class="report-nav" aria-label="Sections">
+<a href="#summary">Summary</a>
+<a href="#method">The Method</a>
+<a href="#implementation">Implementation</a>
+<a href="#results">Results</a>
+<a href="#beyond">Beyond the Paper</a>
+<a href="#discussion">Discussion</a>
+<a href="#references">References</a>
+</nav>
+
+<section class="section hero is-light" id="summary">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">1. Summary</h2>
+<p>I implemented DQN with two value losses, HL-Gauss classification and MSE regression loss, to test the claims of Farebrother et al. (2024). Instead of the paper’s 60 Atari games and 200M frames, I scaled down to the five MinAtar games (Young &amp; Tian, 2019b), 1M frames per run and 3 seeds. Across all games, HL-Gauss clearly outperforms MSE. Per game, it wins on three of five games, loses on breakout and ties on space_invaders. Beyond the paper, I tested whether the classification loss is more robust to sparse, large reward outliers in online training: with probability 0.01, the reward used for learning gets a spike of ±10 or ±100. The paper only tested reward noise in offline RL and with small uniform noise.</p>
+<div class="table-wrap"><table class="table is-bordered">
+<thead>
+<tr>
+<th>Claim</th>
+<th>Paper</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>In online DQN, HL-Gauss outperforms MSE in aggregate</td>
+<td>Fig. 2 (left)</td>
+<td>Reproduced</td>
+</tr>
+<tr>
+<td>HL-Gauss beats MSE on most individual games</td>
+<td>Fig. D.3 (left)</td>
+<td>Partly reproduced</td>
+</tr>
+<tr>
+<td>Classification is more robust to noisy targets</td>
+<td>Fig. 7 (offline only)</td>
+<td>Supported in a new setting (Section 5)</td>
+</tr>
+</tbody>
+</table></div>
+  </div>
+</section>
+
+<section class="section" id="method">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">2. The Method</h2>
+<p>DQN learns a value with regression. For every action a, the network predicts one number Q (s, a), the expected discounted return, and is trained to match the target y = r + γ · maxₐ′ Q_target(s′, a′) with the squared error (y − Q)². This is harder than ordinary regression for three reasons. The targets move: y is computed from the network's own estimates, so it changes as the network learns. The targets are noisy: the environment is stochastic, so the same state and action can lead to different rewards and next states. And the scale of the values differs from game to game: in my runs the largest Q estimate was about 4 in Freeway but about 28 in Space Invaders. With MSE, the gradient grows with the error, so a few large or noisy targets can dominate an update.</p>
+<p>In supervised learning, turning a regression problem into a classification problem often trains more stably and scales better to large networks. The paper asks what happens if DQN learns its values by classification instead and finds that a loss called HL-Gauss works best.</p>
+<p>We split the range of possible values [v_min, v_max] into m bins with centers z₁ … z_m. Instead of one number per action, the network outputs m logits per action, and a softmax turns them into probabilities q₁ … q_m. The Q-value is their average:</p>
+<p class="formula">Q(s, a) = Σ<sub>i</sub> q<sub>i</sub> z<sub>i</sub></p>
+<p>that is, the bin centers weighted by how likely the network thinks each bin is. Choosing actions and computing targets work exactly as in DQN. Only the last layer and the loss change.</p>
+<p>To train this, the scalar target y must become a target distribution p over the same bins. HL-Gauss places a small Gaussian around y and gives each bin the probability that falls inside it (Figure 1, right). The width of the Gaussian is set relative to the bin width, σ = 0.75 × bin width. For comparison, the simpler Two-Hot target puts all the probability on the two nearest bins (Figure 1, left). The loss is the cross-entropy between the target distribution and the network's distribution:</p>
+<p class="formula">L = −Σ<sub>i</sub> p<sub>i</sub> log q<sub>i</sub></p>
+<figure><a href="static/images/hl_gauss_target.png" target="_blank"><img src="static/images/hl_gauss_target.png" alt="Two bar charts: Two-Hot puts 0.4 and 0.6 on two bins, HL-Gauss spreads the probability over all five bins"></a><figcaption><strong>Figure 1:</strong> Target distributions for y = 6.2 with five bins on [0, 10]. Left: Two-Hot (for comparison only, not trained). Right: HL-Gauss; the values match the example in Section 3 of the paper.</figcaption></figure>
+<p>Two properties explain the gain. First, the gradient is bounded. For MSE, the gradient with respect to Q is 2(Q − y): a target that is wrong by 100 pushes the network 100 times harder than one that is wrong by 1. For cross-entropy, the gradient with respect to each logit is qᵢ − pᵢ, which always lies between −1 and 1, and targets outside the value range are clipped to its edge. A single bad or noisy target therefore cannot dominate an update. Second, the Gaussian spreads the target over neighboring bins. This works like label smoothing and keeps the order of the bins: the network learns not only that the value is around bin 4, but also that bins 3 and 5 are close and far bins are unlikely.</p>
+  </div>
+</section>
+
+<section class="section" id="implementation">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">3. Implementation</h2>
+<p><a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/src/losses.py#L15-L54" target="_blank" rel="noopener">src/losses.py</a> The HLGaussLoss class implements the three steps of Section 2. It creates the bin edges, the centers and σ from [v_min, v_max] and the number of bins. The <a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/src/losses.py#L31-L42" target="_blank" rel="noopener">to_probs</a> function turns a scalar target into its HL-Gauss histogram. The <a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/src/losses.py#L44-L48" target="_blank" rel="noopener">to_q</a> function reads the Q-value from the logits (softmax, then the average of the bin centers), and the <a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/src/losses.py#L50-L54" target="_blank" rel="noopener">loss</a> function is the cross-entropy between the two distributions.</p>
+<p><a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/src/agent.py#L17-L99" target="_blank" rel="noopener">src/agent.py</a> A single argument, categorical_loss, switches between the two methods. With None, the network outputs one value per action and is trained with MSE. With an HLGaussLoss object, it outputs one logit per bin and action, and an <a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/src/agent.py#L67-L95" target="_blank" rel="noopener">update</a> works as follows: the target network gives Q (s′, a′) through to_q, the target y = r + γ max Q (s′, a′) is turned into a histogram with to_probs, and the loss is the cross-entropy against the logits of the action taken. Everything else (network body, replay buffer, exploration, target network updates) is shared, so the two agents differ only in the output layer and the loss.</p>
+<p><a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/src/networks.py" target="_blank" rel="noopener">src/networks.py</a> The MinAtar CNN from the reference DQN (Young &amp; Tian, 2019a); it outputs |A| values for MSE and |A| × m logits for HL-Gauss.</p>
+<p><a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/src/replay_buffer.py" target="_blank" rel="noopener">src/replay_buffer.py</a> A 100k-transition buffer sampling batches of 32.</p>
+<p><a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/train.py" target="_blank" rel="noopener">train.py</a> The training loop (ε-greedy, one update per frame, target copy every 1,000 updates).</p>
+<p>The experiments are run with <a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/scripts/run_all.py" target="_blank" rel="noopener">scripts/run_all.py</a> and <a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/scripts/run_spikes.py" target="_blank" rel="noopener">scripts/run_spikes.py</a>. All figures are produced by <a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/scripts/plot_figures.py" target="_blank" rel="noopener">scripts/plot_figures.py</a> and <a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/scripts/method_figures.py" target="_blank" rel="noopener">scripts/method_figures.py</a>.</p>
+<h3 class="title is-5">Things the paper did not say, or that I changed:</h3>
+<ol type="1">
+<li><p>Value range. The paper uses [−10, 10] on Atari, where rewards are clipped. MinAtar rewards are not clipped, and in pilot MSE runs the largest Q-value ranged from about 4 (Freeway) to 28 (Space Invaders). I therefore used [−1, 50] for all games (<a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/train.py#L38-L41" target="_blank" rel="noopener">train.py, L38–L41</a>).</p></li>
+<li><p>Bins near the edge. A target close to the edge of the range comes back shifted towards the middle (Figure 2: 0 → 0.135 with [0, 10] and 51 bins). Setting v_min = −1 and using 101 bins keeps this error below 0.01 (<a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/src/losses.py#L25-L29" target="_blank" rel="noopener">src/losses.py, L25–L29</a>).</p></li>
+<li><p>Optimistic start. An untrained HL-Gauss network predicts the middle of the range (≈24.5) for every action, while an untrained MSE network predicts ≈0 (<a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/src/losses.py#L44-L48" target="_blank" rel="noopener">src/losses.py, L44–L48</a>). The paper does not mention this. It is a hidden difference between the two agents (see Section 6).</p></li>
+<li><p>Same learning rate. The paper trains MSE with 6.25e-5 and HL-Gauss with 2.5e-4. I used 1e-4 for both, so the losses are the only difference (<a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/train.py#L36" target="_blank" rel="noopener">train.py, L36</a>).</p></li>
+<li><p>Plain MSE, not Huber. The MinAtar reference DQN uses the Huber loss (<a href="https://github.com/kenjyoung/MinAtar/blob/4241f24685622cfb52f843cab9bbcf385a53484a/examples/dqn.py#L240" target="_blank" rel="noopener">dqn.py, L240</a>), which already caps large gradients. I followed the paper's MSE baseline, so it lacks this protection (<a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/src/agent.py#L77-L82" target="_blank" rel="noopener">src/agent.py, L77–L82</a>).</p></li>
+</ol>
+<figure class="small"><a href="static/images/boundary_shift.png" target="_blank"><img src="static/images/boundary_shift.png" alt="Line chart of recovered minus target value for three ranges; the error is large only near the edges"></a><figcaption><strong>Figure 2:</strong> Error after turning a target into a histogram and back. Near the edges of the range the value is shifted towards the middle.</figcaption></figure>
+<h3 class="title is-5">Hyperparameter table:</h3>
+<div class="table-wrap"><table class="table is-bordered">
+<tbody>
+<tr>
+<td>Frames per run / games / seeds</td>
+<td>1M / 5 / 3</td>
+</tr>
+<tr>
+<td>Network</td>
+<td>MinAtar CNN</td>
+</tr>
+<tr>
+<td>Optimizer, learning rate</td>
+<td>Adam, 1e-4 for both</td>
+</tr>
+<tr>
+<td>Discount γ</td>
+<td>0.99</td>
+</tr>
+<tr>
+<td>Replay buffer size</td>
+<td>100,000</td>
+</tr>
+<tr>
+<td>Batch size</td>
+<td>32</td>
+</tr>
+<tr>
+<td>Min. replay before learning</td>
+<td>5000</td>
+</tr>
+<tr>
+<td>Update frequency</td>
+<td>Every step</td>
+</tr>
+<tr>
+<td>Target network update</td>
+<td>Every 1000 updates</td>
+</tr>
+<tr>
+<td>ε schedule</td>
+<td>1.0 for first 5000 frames then linear to 0.1 over 100,000 frames</td>
+</tr>
+<tr>
+<td>Sticky actions</td>
+<td>0.1</td>
+</tr>
+<tr>
+<td>Support [v_min, v_max], bins</td>
+<td>[-1, 50], 101</td>
+</tr>
+<tr>
+<td>σ/ς</td>
+<td>0.75</td>
+</tr>
+</tbody>
+</table></div>
+  </div>
+</section>
+
+<section class="section" id="results">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">4. Results</h2>
+<h3 class="title is-5">Claim 1: HL-Gauss Beats MSE in aggregate</h3>
+<figure class="small"><a href="static/images/aggregate_iqm.png" target="_blank"><img src="static/images/aggregate_iqm.png" alt="Line chart of the normalized score: HL-Gauss ends at about 1.4, MSE at about 1.0"></a><figcaption><strong>Figure 3:</strong> Aggregate performance over 5 games × 3 seeds (15 runs per method). Line: interquartile mean (IQM, the mean of the middle 50% of the runs), as in the paper. Shaded: 95% bootstrap confidence interval.</figcaption></figure>
+<p>As in the paper, the two losses track each other early in training and HL-Gauss pulls ahead later. The size of the gain cannot be compared directly: the paper normalizes by human scores, which do not exist for MinAtar. Claim 1 is reproduced.</p>
+<h3 class="title is-5">Claim 2: HL-Gauss Beats MSE on most games</h3>
+<figure class="wide"><a href="static/images/learning_curves.png" target="_blank"><img src="static/images/learning_curves.png" alt="Learning curves of both losses in the five MinAtar games"></a><figcaption><strong>Figure 4:</strong> Return during training in each game (line: mean over 3 seeds, shaded: min–max).</figcaption></figure>
+<figure class="small"><a href="static/images/final_improvement.png" target="_blank"><img src="static/images/final_improvement.png" alt="Bar chart: HL-Gauss is better on asterix, freeway and seaquest, worse on breakout, slightly lower on space_invaders"></a><figcaption><strong>Figure 5:</strong> Improvement of HL-Gauss over MSE in the final score (last 100k frames). Seaquest looks extreme because MSE scores only 1.1 there (HL-Gauss: 6.8).</figcaption></figure>
+<p>The paper reports that HL-Gauss beats MSE on about 3/4 of the 60 Atari games and by at least 10% on half of them. On MinAtar it wins clearly on three of five games (asterix, freeway, seaquest), with gains above 50% and no overlap between seeds. On space_invaders the difference is smaller than the spread between seeds, and on breakout MSE is better: HL-Gauss falls back over the last 0.4M frames. Claim 2 is partly reproduced. The third claim is tested in a new setting in Section 5.</p>
+  </div>
+</section>
+
+<section class="section" id="beyond">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">5. Beyond the Paper</h2>
+<p>Cross-entropy has a bounded gradient, so it should be less sensitive to bad targets than MSE (Section 2). The paper tests this only offline, with small uniform reward noise (Fig. 7). I test it online with rare but large reward spikes.</p>
+<p>With probability 0.01 per step, the reward used for learning gets +K or −K (<a href="https://github.com/erendmrky/cmp5103-farebrother-stopregressing/blob/9810dacc28d15790a78e101c92a5fdcc38cb7d21/train.py#L104-L110" target="_blank" rel="noopener">train.py, L104–L110</a>; K ∈ {10, 100}). Reported returns are the true game scores. Unlike the paper's noise U(0, η), mine has mean zero. I use breakout and space_invaders (the largest Q-values), 3 seeds each; K = 0 comes from Section 4. Because MSE is already ahead or level on these games without noise, I compare how much of its noise-free score each method keeps.</p>
+<p>MSE should degrade more, especially at K = 100, where one spike gives a squared error of about 10⁴. HL-Gauss should degrade less, since its gradient is bounded and targets are clipped to [−1, 50]. Because the clipping is asymmetric (−100 becomes −1, but +100 becomes 50), its value estimates may drift upwards.</p>
+<figure><a href="static/images/spike_robustness.png" target="_blank"><img src="static/images/spike_robustness.png" alt="Line charts for breakout and space_invaders: both methods drop with larger spikes, MSE drops more"></a><figcaption><strong>Figure 6:</strong> Final return (top) and fraction of the noise-free score kept (bottom) with reward spikes of ±K. Large dots: mean over 3 seeds. Small dots: single seeds.</figcaption></figure>
+<p>Both methods lose performance, but MSE loses much more (Figure 6). At K = 100, MSE keeps 41% of its noise-free score on breakout and 22% on space_invaders; HL-Gauss keeps 58% and 47%. The spikes reverse the ranking: without noise, MSE was ahead or level on both games, but at K = 100 HL-Gauss scores about twice as much on space_invaders (17.2 vs. 8.9, no overlap between seeds) and slightly more on breakout (5.1 vs. 4.8, within the seed spread). HL-Gauss is not immune: its scores drop too, and they vary more between seeds than those of MSE. The expectation holds: the classification loss is clearly more robust to outlier rewards. Part of this robustness may come from clipping targets to the value range rather than from the cross-entropy itself; this experiment does not separate the two.</p>
+  </div>
+</section>
+
+<section class="section" id="discussion">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">6. Discussion</h2>
+<p>My setting is much smaller, 5 MinAtar games instead of 60 Atari games, 1M frames instead of 200M frames, 3 seeds instead of 5 seeds and a network with a single convolution. The paper’s main argument is that classification helps value-based RL scale to large networks; with my small network I test the loss itself, not scaling. Two of my choices also differ from the paper. Both losses use the same learning rate, while the paper gives HL-Gauss a 4× larger one, so the gain I see is not a learning-rate effect. On the other hand, my MSE baseline is plain MSE, not the Huber loss of the MinAtar reference, which already caps large gradients; a Huber baseline might close part of the gap.</p>
+<figure class="wide"><a href="static/images/max_q.png" target="_blank"><img src="static/images/max_q.png" alt="Largest Q-estimates in the five games: HL-Gauss starts near 24, MSE near 0"></a><figcaption><strong>Figure 7:</strong> Largest Q-estimate per episode during training (line: mean over 3 seeds, shaded: min–max).</figcaption></figure>
+<p>Figure 7 shows the largest Q-estimate per episode. Two patterns stand out. First, an untrained HL-Gauss network starts at Q ≈ 24.5, the middle of its value range, while MSE starts near 0; HL-Gauss is optimistic at the start, MSE is not. Second, MSE overestimates heavily on asterix and seaquest: its Q-values reach about 20, although the episodes there return only about 5 and 1, and since all rewards are non-negative no state can be worth more than the return of its episode. These are exactly the two games where HL-Gauss gains most, while on breakout and space_invaders, where MSE's estimates stay plausible, HL-Gauss does not win. Freeway is the exception: both methods reach the same Q-values, but HL-Gauss scores much higher; since Freeway needs exploration, its optimistic start may help. These are observations from 3 seeds, not proofs.</p>
+<p>Choosing the value range was hard. The paper’s choice does not transfer to MinAtar, and my first guess (v_max = 10) would have clipped many targets, and a range that is too tight shifts the value near its edges. Compute was CPU-bound, and my first experiment was stopped by an automatic Windows Update restart; the missing runs were repeated with the same code.</p>
+<p>All runs were done on my desktop (Ryzen 7 7800X3D, 32 GB RAM, RTX 3080, WSL2). One 1M-frame run takes about 45 minutes alone and about 105 minutes with six in parallel. The main experiment took about 9 hours, the extension about 7 hours, and pilot and repeated runs the rest; in total about 30 hours of wall-clock time.</p>
+  </div>
+</section>
+
+<section class="section" id="references">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">7. References and AI Use Declaration</h2>
+<h3 class="title is-5">References</h3>
+<p>Anthropic. (2026). <em>Claude</em> (Opus 5.5) [Large language model]. <a href="https://claude.ai" target="_blank" rel="noopener">https://claude.ai</a></p>
+<p>Farebrother, J., Orbay, J., Vuong, Q., Taïga, A. A., Chebotar, Y., Xiao, T., Irpan, A., Levine, S., Castro, P. S., Faust, A., Kumar, A., &amp; Agarwal, R. (2024). Stop regressing: Training value functions via classification for scalable deep RL. In <em>Proceedings of the 41st International Conference on Machine Learning</em> (Vol. 235). PMLR. <a href="https://proceedings.mlr.press/v235/farebrother24a.html" target="_blank" rel="noopener">https://proceedings.mlr.press/v235/farebrother24a.html</a></p>
+<p>Young, K., &amp; Tian, T. (2019a). <em>MinAtar</em> [Computer software]. GitHub. <a href="https://github.com/kenjyoung/MinAtar/blob/4241f24685622cfb52f843cab9bbcf385a53484a/examples/dqn.py" target="_blank" rel="noopener">https://github.com/kenjyoung/MinAtar/blob/4241f24685622cfb52f843cab9bbcf385a53484a/examples/dqn.py</a></p>
+<p>Young, K., &amp; Tian, T. (2019b). <em>MinAtar: An Atari-inspired testbed for thorough and reproducible reinforcement learning experiments</em> (arXiv:1903.03176). arXiv. <a href="https://doi.org/10.48550/arXiv.1903.03176" target="_blank" rel="noopener">https://doi.org/10.48550/arXiv.1903.03176</a></p>
+<h3 class="title is-5">AI Use Declaration</h3>
+<p>I used Claude during this project as follows:</p>
+<ul>
+<li><p>Understanding the paper: explanations of method and the experiments.</p></li>
+<li><p>Core method (src/, train.py): written by me. Claude explained concepts, reviewed my code and helped with debugging. A few lines of experiment plumbing in these files were written by Claude: the final version of select_action in src/agent.py, the logging of the largest Q-value per episode and the optional reward spikes in train.py. The HL-Gauss loss and the DQN agent are my own implementations.</p></li>
+<li><p>Helper scripts: scripts/explore_env.py, scripts/run_all.py, scripts/run_spikes.py, scripts/plot_figures.py and scripts/method_figures.py were mostly written by Claude; I reviewed, tested and ran them.</p></li>
+<li><p>Report: Claude drafted parts of the text and corrected my language in the other sections. I checked every statement against my code and results.</p></li>
+</ul>
+<p>All experiments were run by me, and all numbers and figures in this report come from the code in the repository.</p>
+  </div>
+</section>
+
+</main>
+<footer class="footer">
+  <div class="container is-max-desktop content">
+    <p>This page was built using the <a href="https://github.com/eliahuhorwitz/Academic-project-page-template" target="_blank" rel="noopener">Academic Project Page Template</a> which was adopted from the <a href="https://nerfies.github.io" target="_blank" rel="noopener">Nerfies</a> project page. The page was put together with the help of Claude. This website is licensed under a <a rel="license noopener" href="http://creativecommons.org/licenses/by-sa/4.0/" target="_blank">Creative Commons Attribution-ShareAlike 4.0 International License</a>.</p>
+  </div>
+</footer>
+</body>
+</html>

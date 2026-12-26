@@ -1,0 +1,18 @@
+/* Additions to the template for a text-heavy report */
+.report-nav { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 1.25rem; padding: 0.6rem 1rem; background: #fff; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; font-size: 0.95rem; }
+.section { scroll-margin-top: 3rem; padding: 2.5rem 1.5rem; }
+.container.is-max-desktop.content { max-width: 860px !important; }
+.content p, .content li { line-height: 1.7; text-align: left; overflow-wrap: anywhere; }
+.content h3.title { margin-top: 2rem; margin-bottom: 0.75rem; }
+.content figure { margin: 1.75rem 0; text-align: center; }
+.content figure img { width: 100%; background: #fff; border-radius: 0; box-shadow: none; }
+.content figure.small img { max-width: 600px; }
+.content figcaption { font-style: normal; font-size: 0.92rem; color: #4b5563; margin-top: 0.5rem; }
+.formula { text-align: center !important; font-family: "Times New Roman", serif; font-size: 1.35rem; font-style: italic; }
+.table-wrap { overflow-x: auto; margin-bottom: 1.5rem; }
+.table-wrap table { width: 100%; background: #fff; }
+h2.title.is-3::after { left: 0 !important; margin-left: 0 !important; transform: none !important; }
+.publication-authors { margin-top: 0.75rem; }
+.publication-links { margin-top: 1rem; }
+@media (min-width: 1200px) { .content figure.wide { width: 1140px; margin-left: calc(50% - 570px); } }
+@media (max-width: 768px) { .report-nav { position: static; } .content figure.wide { overflow-x: auto; } .content figure.wide img { width: 900px; max-width: none; } }
